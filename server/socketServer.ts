@@ -6,7 +6,7 @@ import { createMatchStore } from "./matchmaking/MatchStore";
 import { MatchQueue } from "./matchmaking/MatchQueue";
 import { SignalingManager } from "./signaling/SignalingManager";
 
-const PORT = parseInt(process.env.WS_PORT || "4000", 10);
+const PORT = parseInt(process.env.WS_PORT || process.env.PORT || "4000", 10);
 const rawOrigin = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 const allowedOrigins = rawOrigin
   .split(",")
