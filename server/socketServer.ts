@@ -7,7 +7,11 @@ import { MatchQueue } from "./matchmaking/MatchQueue";
 import { SignalingManager } from "./signaling/SignalingManager";
 
 const PORT = parseInt(process.env.WS_PORT || "4000", 10);
-const CLIENT_ORIGIN = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+const rawOrigin = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+const allowedOrigins = rawOrigin
+  .split(",")
+  .map((o) => o.trim().replace(/\/$/, ""))
+  .filter(Boolean);
 
 const server = http.createServer((req, res) => {
   if (req.url === "/health") {
@@ -21,7 +25,19 @@ const server = http.createServer((req, res) => {
 
 const io = new SocketIOServer(server, {
   cors: {
-    origin: CLIENT_ORIGIN,
+    origin: (requestOrigin, callback) => {
+      // Allow requests with no origin (like mobile apps, curl, or server-to-server)
+      if (!requestOrigin) return callback(null, true);
+      const normalized = requestOrigin.replace(/\/$/, "");
+      if (
+        allowedOrigins.includes(normalized) ||
+        allowedOrigins.includes("*") ||
+        (process.env.NODE_ENV !== "production" && normalized.startsWith("http://localhost:"))
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
     methods: ["GET", "POST"],
   },
@@ -137,6 +153,6 @@ io.on("connection", (socket) => {
 server.listen(PORT, () => {
   console.log(`====================================================`);
   console.log(`⚡ InFind Realtime Server running on port ${PORT}`);
-  console.log(`⚡ Client Origin allowed: ${CLIENT_ORIGIN}`);
+  console.log(`⚡ Client Origins allowed: ${allowedOrigins.join(", ") || "*"}`);
   console.log(`====================================================`);
 });

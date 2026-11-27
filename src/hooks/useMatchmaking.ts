@@ -41,84 +41,109 @@ export function useMatchmaking() {
 
   // Initialize Socket.IO connection
   useEffect(() => {
-    const wsUrl = process.env.NEXT_PUBLIC_WS_URL || "http://localhost:4000";
+    let socket: Socket | null = null;
+    let isMounted = true;
 
-    const socket = io(wsUrl, {
-      withCredentials: true,
-      transports: ["websocket", "polling"],
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1500,
-    });
+    async function init() {
+      const wsUrl = process.env.NEXT_PUBLIC_WS_URL || "http://localhost:4000";
 
-    socketRef.current = socket;
-
-    socket.on("connect", () => {
-      setState("IDLE");
-      setErrorMessage(null);
-    });
-
-    socket.on("connect_error", (err) => {
-      console.warn("[SOCKET_CONNECT_ERROR]", err.message);
-      setState("ERROR");
-      setErrorMessage(
-        err.message === "Authentication required"
-          ? "Please log in to start video chatting."
-          : "Cannot connect to real-time server. Please verify the server is running."
-      );
-    });
-
-    socket.on("disconnect", (reason) => {
-      if (reason === "io server disconnect") {
-        socket.connect();
+      // Attempt to retrieve auth token for cross-origin deployments (e.g. Vercel + Render/Railway)
+      let token: string | undefined;
+      try {
+        const res = await fetch("/api/auth/token");
+        if (res.ok) {
+          const data = await res.json();
+          token = data.token;
+        }
+      } catch {
+        // Fall back to cookie-based auth
       }
-      setState("DISCONNECTED");
-    });
 
-    socket.on("match:searching", () => {
-      setState("SEARCHING");
-      setMatchId(null);
-      setPartner(null);
-      setMessages([]);
-      setEndReason(null);
-    });
+      if (!isMounted) return;
 
-    socket.on("match:idle", () => {
-      setState("IDLE");
-    });
-
-    socket.on("match:found", (data: {
-      matchId: string;
-      partner: MatchPartner;
-      sharedInterests: string[];
-      isInitiator: boolean;
-    }) => {
-      setMatchId(data.matchId);
-      setPartner(data.partner);
-      setSharedInterests(data.sharedInterests || []);
-      setIsInitiator(data.isInitiator);
-      setMessages([]);
-      setState("CONNECTED");
-    });
-
-    socket.on("match:ended", (data: { matchId?: string; reason?: string }) => {
-      setState("ENDED");
-      setEndReason(data.reason || "Stranger left the conversation.");
-    });
-
-    socket.on("chat:message", (msg: ChatMessage) => {
-      setMessages((prev) => {
-        // Prevent duplicate rendering
-        if (prev.some((m) => m.id === msg.id)) return prev;
-        return [...prev, msg];
+      socket = io(wsUrl, {
+        withCredentials: true,
+        transports: ["websocket", "polling"],
+        reconnectionAttempts: 10,
+        reconnectionDelay: 1500,
+        auth: token ? { token } : undefined,
       });
-    });
 
-    socket.on("chat:error", (data: { message: string }) => {
-      console.warn("[CHAT_ERROR]", data.message);
-    });
+      socketRef.current = socket;
+
+      socket.on("connect", () => {
+        setState("IDLE");
+        setErrorMessage(null);
+      });
+
+      socket.on("connect_error", (err) => {
+        console.warn("[SOCKET_CONNECT_ERROR]", err.message);
+        setState("ERROR");
+        setErrorMessage(
+          err.message === "Authentication required"
+            ? "Please log in to start video chatting."
+            : "Cannot connect to real-time server. Please verify the server is running."
+        );
+      });
+
+      socket.on("disconnect", (reason) => {
+        if (reason === "io server disconnect") {
+          socket?.connect();
+        }
+        setState("DISCONNECTED");
+      });
+
+      socket.on("match:searching", () => {
+        setState("SEARCHING");
+        setMatchId(null);
+        setPartner(null);
+        setMessages([]);
+        setEndReason(null);
+      });
+
+      socket.on("match:idle", () => {
+        setState("IDLE");
+      });
+
+      socket.on("match:found", (data: {
+        matchId: string;
+        partner: MatchPartner;
+        sharedInterests: string[];
+        isInitiator: boolean;
+      }) => {
+        setMatchId(data.matchId);
+        setPartner(data.partner);
+        setSharedInterests(data.sharedInterests || []);
+        setIsInitiator(data.isInitiator);
+        setMessages([]);
+        setState("CONNECTED");
+      });
+
+      socket.on("match:ended", (data: { matchId?: string; reason?: string }) => {
+        setState("ENDED");
+        setEndReason(data.reason || "Stranger left the conversation.");
+      });
+
+      socket.on("chat:message", (msg: ChatMessage) => {
+        setMessages((prev) => {
+          // Prevent duplicate rendering
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg];
+        });
+      });
+
+      socket.on("chat:error", (data: { message: string }) => {
+        console.warn("[CHAT_ERROR]", data.message);
+      });
+    }
+
+    init();
 
     return () => {
-      socket.disconnect();
+      isMounted = false;
+      if (socket) {
+        socket.disconnect();
+      }
       socketRef.current = null;
     };
   }, []);
