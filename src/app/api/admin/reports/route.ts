@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ReportStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 
@@ -11,7 +12,10 @@ export async function GET(req: NextRequest) {
   }
 
   const { searchParams } = new URL(req.url);
-  const statusFilter = searchParams.get("status") || undefined;
+  const requestedStatus = searchParams.get("status");
+  const statusFilter = Object.values(ReportStatus).find(
+    (status) => status === requestedStatus
+  );
 
   const reports = await prisma.report.findMany({
     where: statusFilter ? { status: statusFilter } : undefined,
@@ -42,7 +46,10 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const { reportId, status, resolutionNotes } = body || {};
 
-  if (!reportId || !status || !["RESOLVED", "DISMISSED"].includes(status)) {
+  if (
+    !reportId ||
+    (status !== ReportStatus.RESOLVED && status !== ReportStatus.DISMISSED)
+  ) {
     return NextResponse.json({ error: "Invalid parameters" }, { status: 400 });
   }
 
@@ -60,7 +67,8 @@ export async function PATCH(req: NextRequest) {
   await prisma.moderationAudit.create({
     data: {
       adminId: user.id,
-      actionType: status === "RESOLVED" ? "RESOLVE_REPORT" : "DISMISS_REPORT",
+      actionType:
+        status === ReportStatus.RESOLVED ? "RESOLVE_REPORT" : "DISMISS_REPORT",
       targetUserId: report.reportedId,
       metadata: JSON.stringify({ reportId, resolutionNotes }),
     },
