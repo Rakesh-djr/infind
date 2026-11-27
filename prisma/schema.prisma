@@ -1,31 +1,61 @@
-// InFind - Prisma Database Schema
-// Optimized for PostgreSQL in production and local development
-
+// InFind - Production PostgreSQL Prisma Schema
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  MODERATOR
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+}
+
+enum MatchStatus {
+  WAITING
+  CONNECTED
+  TERMINATED
+}
+
+enum ReportCategory {
+  HARASSMENT
+  SPAM
+  INAPPROPRIATE_BEHAVIOR
+  IMPERSONATION
+  THREATS
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
 }
 
 model User {
   id                 String          @id @default(cuid())
-  username           String          // Original display username with case preserved
-  normalizedUsername String          @unique // Case-insensitive normalized username (lowercase, trimmed)
+  username           String
+  normalizedUsername String          @unique
   displayName        String
   passwordHash       String
   email              String?
   emailVerified      Boolean         @default(false)
-  role               String          @default("USER") // USER, MODERATOR, ADMIN
-  status             String          @default("ACTIVE") // ACTIVE, SUSPENDED, BANNED
+  role               UserRole        @default(USER)
+  status             AccountStatus   @default(ACTIVE)
   suspensionReason   String?
   suspendedUntil     DateTime?
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
-  // Relationships
   sessions           Session[]
   preference         UserPreference?
   reportsSent        Report[]        @relation("ReportsSent")
@@ -59,22 +89,22 @@ model UserPreference {
   id                 String   @id @default(cuid())
   userId             String   @unique
   user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  preferredCountries String   @default("[]") // JSON string array of country codes
-  preferredLanguages String   @default("[]") // JSON string array of language codes
-  interests          String   @default("[]") // JSON string array of interest tags
+  preferredCountries String   @default("[]")
+  preferredLanguages String   @default("[]")
+  interests          String   @default("[]")
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 }
 
 model MatchSession {
-  id                String    @id @default(cuid())
+  id                String      @id @default(cuid())
   user1Id           String
   user2Id           String
-  status            String    @default("CONNECTED") // WAITING, CONNECTED, TERMINATED
-  terminationReason String?   // USER_SKIPPED, USER_DISCONNECTED, USER_BLOCKED, USER_REPORTED, INACTIVITY
-  connectedAt       DateTime  @default(now())
+  status            MatchStatus @default(CONNECTED)
+  terminationReason String?
+  connectedAt       DateTime    @default(now())
   endedAt           DateTime?
-  createdAt         DateTime  @default(now())
+  createdAt         DateTime    @default(now())
 
   messages          Message[]
   reports           Report[]
@@ -99,22 +129,22 @@ model Block {
 }
 
 model Report {
-  id             String        @id @default(cuid())
-  reporterId     String
-  reportedId     String
-  matchSessionId String?
-  category       String        // HARASSMENT, SPAM, INAPPROPRIATE_BEHAVIOR, IMPERSONATION, THREATS, OTHER
-  description    String?
-  status         String        @default("PENDING") // PENDING, RESOLVED, DISMISSED
-  moderatorId    String?
+  id              String         @id @default(cuid())
+  reporterId      String
+  reportedId      String
+  matchSessionId  String?
+  category        ReportCategory
+  description     String?
+  status          ReportStatus   @default(PENDING)
+  moderatorId     String?
   resolutionNotes String?
-  createdAt      DateTime      @default(now())
-  resolvedAt     DateTime?
+  createdAt       DateTime       @default(now())
+  resolvedAt      DateTime?
 
-  reporter       User          @relation("ReportsSent", fields: [reporterId], references: [id], onDelete: Cascade)
-  reported       User          @relation("ReportsReceived", fields: [reportedId], references: [id], onDelete: Cascade)
-  moderator      User?         @relation("ReportsReviewed", fields: [moderatorId], references: [id], onDelete: SetNull)
-  matchSession   MatchSession? @relation(fields: [matchSessionId], references: [id], onDelete: SetNull)
+  reporter        User          @relation("ReportsSent", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported        User          @relation("ReportsReceived", fields: [reportedId], references: [id], onDelete: Cascade)
+  moderator       User?         @relation("ReportsReviewed", fields: [moderatorId], references: [id], onDelete: SetNull)
+  matchSession    MatchSession? @relation(fields: [matchSessionId], references: [id], onDelete: SetNull)
 
   @@index([reporterId])
   @@index([reportedId])
@@ -139,9 +169,9 @@ model Message {
 model ModerationAudit {
   id           String   @id @default(cuid())
   adminId      String
-  actionType   String   // SUSPEND_USER, BAN_USER, REINSTATE_USER, DISMISS_REPORT, RESOLVE_REPORT
+  actionType   String
   targetUserId String?
-  metadata     String?  // JSON serialized context
+  metadata     String?
   createdAt    DateTime @default(now())
 
   admin        User     @relation("AdminAudits", fields: [adminId], references: [id], onDelete: Cascade)
